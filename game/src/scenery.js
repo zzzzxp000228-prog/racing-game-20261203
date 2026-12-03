@@ -1,4 +1,4 @@
-/** Cached procedural terrain, coastlines, vegetation and circuit-side structures. */
+/** Procedural coast and harbor geometry, cast shadows, pit crews and circuit landmarks. */
 import { seededRandom, TAU } from './config.js';
 import { atDistance, projectOnTrack } from './tracks.js';
 
@@ -30,10 +30,10 @@ function drawCoast(ctx, random) {
   coastLayer(ctx,16,'#edcf9c');
   coastLayer(ctx,23,'#d5d4a4');
   const water = ctx.createLinearGradient(2240,1500,2880,1050);
-  water.addColorStop(0,'#91c8ac');
-  water.addColorStop(0.25,'#63b6a7');
-  water.addColorStop(0.64,'#438f94');
-  water.addColorStop(1,'#286b7c');
+  water.addColorStop(0,'#83d1b3');
+  water.addColorStop(0.25,'#54c0ad');
+  water.addColorStop(0.64,'#318d9d');
+  water.addColorStop(1,'#23677e');
   coastLayer(ctx,28,water);
   for (let i = 0; i < 1800; i++) {
     const y = random() * WORLD_HEIGHT;
@@ -48,11 +48,20 @@ function drawCoast(ctx, random) {
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
+  for (let band=0;band<4;band++) {
+    ctx.beginPath();
+    for (let y=0;y<=WORLD_HEIGHT;y+=6){
+      const x=coastBoundary(y)+29+band*13+Math.sin(y*.023+band)*4;
+      if(y===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    }
+    ctx.strokeStyle=band===0?'#fffad3a3':'#d6f8df63';
+    ctx.lineWidth=band===0?3.5:2;ctx.stroke();
+  }
   for (let i = 0; i < 180; i++) {
     const y = random() * WORLD_HEIGHT;
     const x = coastBoundary(y) - 10 + random() * 22;
     const r = 3 + random() * 16;
-    shape(ctx,[[x-r,y-5],[x+r*0.2,y-r],[x+r,y+8],[x,y+15]],i % 3 ? '#a78e73' : '#d4bc94');
+    shape(ctx,[[x-r,y-5],[x+r*0.2,y-r],[x+r,y+8],[x,y+15]],i % 3 ? '#a78663' : '#efd3a4');
   }
   for (const [x,y,a] of [[2680,1200,-0.75],[2750,800,0.32],[2670,1640,-1.4]]) {
     ctx.save(); ctx.translate(x,y); ctx.rotate(a);
@@ -61,6 +70,33 @@ function drawCoast(ctx, random) {
     ctx.fillStyle = '#345e68'; ctx.fillRect(-4,-3,8,6);
     ctx.restore();
   }
+}
+
+function drawLighthouse(ctx) {
+  const y=1510,x=coastBoundary(y)-57;
+  ctx.lineJoin='round';
+  for(const [offset,width,color] of [[-35,28,'#725a46'],[-36,22,'#c09160'],[-48,2,'#f5d5a3'],[-24,2,'#f5d5a3']]){
+    ctx.beginPath();
+    for(let row=1400;row<1720;row+=7){
+      if(row===1400) ctx.moveTo(coastBoundary(row)+offset,row);
+      else ctx.lineTo(coastBoundary(row)+offset,row);
+    }
+    ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();
+  }
+  for(let row=1406;row<1720;row+=8){
+    const edge=coastBoundary(row);
+    ctx.fillStyle='#815f46';ctx.fillRect(edge-47,row,22,1.4);
+  }
+  shape(ctx,[[x-35,y+9],[x+17,y-16],[x+75,y+30],[x+43,y+57],[x+7,y+30]],'#32484673');
+  ctx.fillStyle='#714e42';ctx.beginPath();ctx.arc(x,y,31,0,TAU);ctx.fill();
+  ctx.fillStyle='#e0c4a0';ctx.beginPath();ctx.arc(x,y,27,0,TAU);ctx.fill();
+  shape(ctx,[[x-19,y+11],[x-14,y-31],[x+11,y-31],[x+18,y+11]],'#f5e2bd');
+  shape(ctx,[[x-18,y+2],[x-16,y-8],[x+15,y-8],[x+17,y+2]],'#b94335');
+  shape(ctx,[[x-15,y-21],[x-14,y-29],[x+11,y-29],[x+12,y-21]],'#ba4e39');
+  ctx.fillStyle='#244352';ctx.fillRect(x-14,y-41,27,12);
+  ctx.fillStyle='#ffe9af';ctx.fillRect(x-9,y-40,17,7);
+  shape(ctx,[[x-19,y-41],[x-1,y-58],[x+19,y-41]],'#bc4e36');
+  ctx.fillStyle='#fbe0aa';ctx.fillRect(x-2,y-63,2,7);
 }
 
 function drawHarbor(ctx, random) {
@@ -96,6 +132,21 @@ function drawHarbor(ctx, random) {
       ctx.fillStyle=j%2?'#8f5b54':'#637d7e'; ctx.fillRect(x-12,y-45+j*15,20,10);
     }
     ctx.fillStyle='#edc784'; ctx.fillRect(x-17,y-74,5,3);
+  }
+  for(const [x,y] of [[2362,870],[2393,1140],[2393,1340],[2449,1670]]){
+    const reach=103;
+    for(let i=0;i<19;i++){
+      ctx.fillStyle=i%3===0?'#df8b6285':'#efae6242';
+      ctx.fillRect(x+16+random()*112,y+17+random()*45,5+random()*20,1.5);
+    }
+    shape(ctx,[[x-23,y-11],[x+68,y+21],[x+113,y+59],[x+43,y+48],[x-26,y+19]],'#14293d8f');
+    ctx.fillStyle='#a86f60';ctx.fillRect(x-25,y-24,22,39);
+    ctx.fillStyle='#db9169';ctx.fillRect(x-21,y-24,13,39);
+    ctx.strokeStyle='#c57e59';ctx.lineWidth=4;
+    ctx.beginPath();ctx.moveTo(x-21,y-19);ctx.lineTo(x+reach,y-8);ctx.lineTo(x-19,y+10);ctx.closePath();ctx.stroke();
+    for(let i=0;i<7;i++){
+      ctx.fillStyle=i%2?'#ffaa64':'#ffdf92';ctx.fillRect(x-10+i*16,y-11,4,3);
+    }
   }
 }
 
@@ -179,6 +230,7 @@ export function drawTerrain(ctx,track,theme) {
     if(track.id===0 && (x>1790 || random()<0.33)) drawPalm(ctx,x,y,r,random);
     else drawPine(ctx,x,y,r,random,theme);
   }
+  if(track.id===0) drawLighthouse(ctx);
 }
 
 export function drawGrandstand(ctx,x,y,angle,theme,seed) {
@@ -219,16 +271,19 @@ export function drawServiceArea(ctx,track,theme) {
     ctx.fillStyle='#e6dabe';ctx.fillRect(x+40,-158,1,18);
   }
   ctx.fillStyle='#e9dfc7';ctx.font='bold 11px Arial';ctx.textAlign='center';ctx.fillText('P I T   L A N E    /    6 0',0,-148);
-  ctx.restore();
-  for(let s=170;s<track.length;s+=340){
-    const p=atDistance(track,s,track.width/2+30);
-    const next=atDistance(track,s+44);
-    if(Math.abs(p.curve)<.0022 || Math.abs(next.curve)<.0017) continue;
-    ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.angle);
-    ctx.fillStyle=theme.shadow+'65';ctx.fillRect(-3,1,36,18);
-    ctx.fillStyle='#e8ddbc';ctx.fillRect(-7,-8,15,12);
-    ctx.fillStyle=theme.kerb;ctx.fillRect(-7,-8,15,3);
-    ctx.fillStyle='#354449';ctx.font='bold 6px Arial';ctx.textAlign='center';ctx.fillText('50',.5,1);
-    ctx.restore();
+  ctx.fillStyle='#283d43';ctx.fillRect(-86,-123,167,7);ctx.fillRect(102,-123,270,7);
+  const random=seededRandom(187+track.id);
+  for(let i=0;i<24;i++){
+    const x=-290+i*27+random()*10,y=-134-random()*9;
+    ctx.fillStyle='#20384254';ctx.fillRect(x+2,y+3,7,4);
+    ctx.fillStyle=i%3===0?'#f4ba69':i%3===1?'#e2e3bd':'#be554a';
+    ctx.fillRect(x-2,y,5,5);
+    ctx.fillStyle='#f7d9ae';ctx.fillRect(x-1,y-2,3,3);
   }
+  ctx.fillStyle='#26384079';ctx.fillRect(100,-255,46,56);
+  ctx.fillStyle='#314e55';ctx.fillRect(88,-262,45,59);
+  ctx.fillStyle='#e5c57c';ctx.fillRect(88,-262,45,5);
+  ctx.font='900 8px Arial';ctx.fillText('TIMING',110,-247);
+  for(let i=0;i<4;i++){ctx.fillStyle='#132831';ctx.fillRect(92,-243+i*8,36,6);ctx.fillStyle=i%2?'#66d8bd':'#f5bc63';ctx.fillRect(96,-241+i*8,4+i*4,2);}
+  ctx.restore();
 }

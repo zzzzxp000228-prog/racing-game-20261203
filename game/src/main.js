@@ -1,6 +1,6 @@
-/** Desktop race entry point, fixed-step simulation and view wiring. */
+/** Desktop entry point driving fixed-timestep physics, broadcast telemetry and championship scoring. */
 import { createAudio } from './audio.js';
-import { STEP } from './config.js';
+import { RACE_POINTS, STEP } from './config.js';
 import { bindInput } from './input.js';
 import { createHud, gauges } from './hud.js';
 import { celebrate, createParticles, updateParticles } from './particles.js';
@@ -10,6 +10,7 @@ import { createShowcase } from './shots.js';
 import { TRACKS } from './tracks.js';
 
 const menu={track:0,car:0};
+let championshipPoints=0;
 const canvas=document.querySelector('#world');
 const renderer=createRenderer(canvas);
 const audio=createAudio();
@@ -24,7 +25,7 @@ const readInput=bindInput(action);
 const titleView=()=>({ x:race.track.grid.x-112, y:race.track.grid.y-14, zoom:1.13 });
 
 function prepareRace(nextPage) {
-  race=createRace(TRACKS[menu.track],menu.car);
+  race=createRace(TRACKS[menu.track],menu.car,championshipPoints);
   fx=createParticles(804+menu.track);
   renderer.snap();
   page=nextPage;
@@ -73,7 +74,12 @@ function frame(now){
     }
     const {gear,rpm}=gauges(race.player);
     audio.update(race.player,race.state!=='finished',input.throttle,gear,rpm);
-    if(race.state==='finished') page='finish';
+    if(race.state==='finished') {
+      championshipPoints+=RACE_POINTS[race.rank-1];
+      race.championshipPoints=championshipPoints;
+      if(!fx.motes.some(mote=>mote.kind==='confetti')) celebrate(fx,race.player,race.track);
+      page='finish';
+    }
   } else if(!showcase) {
     audio.update(race.player,false,0,1,0);
   }

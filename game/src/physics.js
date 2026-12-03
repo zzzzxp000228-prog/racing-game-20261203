@@ -1,6 +1,11 @@
-/** Velocity integration, slip-angle tires, load transfer, boost and contact. */
-import { angleDelta, clamp, mix, SURFACES, wrap } from './config.js';
+/** Pacejka-lite slip-angle grip, trail-braking weight transfer and slipstream wakes. */
+import { angleDelta, clamp, DRAFT_SPEED_BONUS, mix, SURFACES, wrap } from './config.js';
 import { atDistance, projectOnTrack } from './tracks.js';
+
+export function tireSlipForce(slip, stiffness, limit) {
+  const demand = -slip * stiffness / limit;
+  return limit * demand / (1 + demand ** 6) ** (1 / 6);
+}
 
 export function placeCar(car, track, progress, offset, speed = 0, yaw = 0) {
   const p = atDistance(track, progress, offset);
@@ -15,17 +20,19 @@ export function placeCar(car, track, progress, offset, speed = 0, yaw = 0) {
   car.progress = progress;
   car.steer = 0;
   car.slip = 0;
+  car.driftCharge = 0;
+  car.trailBraking = false;
   car.scrape = 0;
 }
 
-export function draftingFactor(car, field, track) {
+export function slipstreamWake(car, field, track) {
   if (car.speed < 115) return 0;
   let tow = 0;
   for (const other of field) {
     if (other === car || other.finished) continue;
     const gap = wrap(other.projection.s - car.projection.s, track.length);
     const offset = Math.abs(other.projection.offset - car.projection.offset);
-    if (gap > 33 && gap < 170 && offset < 24 && Math.abs(angleDelta(car.angle, other.angle)) < 0.34) {
+    if (gap > 33 && gap < 170 && offset < 24 && Math.abs(angleDelta(car.projection.angle, other.projection.angle)) < 0.46) {
       tow = Math.max(tow,(1 - (gap - 33) / 137) * (1 - offset / 24));
     }
   }
@@ -53,12 +60,14 @@ export function integrateCar(car, controls, field, track, dt) {
   car.angle = Math.atan2(Math.sin(car.angle + yawRate * dt),Math.cos(car.angle + yawRate * dt));
   const newX = Math.cos(car.angle), newY = Math.sin(car.angle);
   const slide = handbrake ? 0.40 : 1 - brake * Math.abs(steering) * 0.15;
-  const tire = clamp(-slip * speed * (handbrake ? 2.9 : 6.8), -455 * grip * slide / spec.weight, 455 * grip * slide / spec.weight);
-  car.boost = clamp(car.boost + (speed > 108 && Math.abs(slip) > 0.18 && edge < 8 ? Math.abs(slip) * 0.47 * dt * (spec.shape === 'rs' ? 1.3 : 1) : 0), 0, 1);
-  car.draft = draftingFactor(car, field, track);
+  const tire = tireSlipForce(slip, speed * (handbrake ? 2.9 : 6.8), 455 * grip * slide / spec.weight);
+  car.driftCharge = speed > 108 && Math.abs(slip) > 0.18 && edge < 8 && car.boost < 1 ? Math.abs(slip) * 0.47 * (spec.shape === 'rs' ? 1.3 : 1) : 0;
+  car.boost = clamp(car.boost + car.driftCharge * dt, 0, 1);
+  car.trailBraking = speed > 110 && brake > .14 && Math.abs(steering) > .27 && edge < 7;
+  car.draft = slipstreamWake(car, field, track);
   car.boosting = controls.boost && controls.throttle > 0 && car.boost > 0.01;
   if (car.boosting) car.boost = Math.max(0, car.boost - dt * 0.42);
-  const vmax = (spec.max + car.draft * 22 + (car.boosting ? 44 : 0)) * (car.pace || 1);
+  const vmax = (spec.max + car.draft * DRAFT_SPEED_BONUS + (car.boosting ? 44 : 0)) * (car.pace || 1);
   const drive = controls.throttle * (spec.power * (1 - 0.68 * clamp(forward / vmax, 0, 1)) + (car.boosting ? 125 : 0));
   const reverse = brake > 0 && forward < 5 && !controls.throttle && speed < 26;
   const braking = reverse ? brake * 62 : brake * spec.brake * clamp(forward / 27, -1, 1);
@@ -78,8 +87,9 @@ export function integrateCar(car, controls, field, track, dt) {
     car.y -= wall.ny * sign * penetration;
     const normal = (car.vx * wall.nx + car.vy * wall.ny) * sign;
     if (normal > 0) {
-      car.vx = (car.vx - wall.nx * sign * normal * 1.30) * 0.84;
-      car.vy = (car.vy - wall.ny * sign * normal * 1.30) * 0.84;
+      const retainedSpeed = 1 - Math.min(0.16, normal * 0.002);
+      car.vx = (car.vx - wall.nx * sign * normal * 1.30) * retainedSpeed;
+      car.vy = (car.vy - wall.ny * sign * normal * 1.30) * retainedSpeed;
       car.scrape = normal + speed * 0.25;
     }
     car.projection = projectOnTrack(track, car.x, car.y, wall.index);
@@ -98,11 +108,11 @@ export function resolveCarContacts(field) {
     const a = field[i];
     for (const b of field.slice(i + 1)) {
       const dx = b.x - a.x, dy = b.y - a.y;
-      if (Math.abs(dx) > 54 || Math.abs(dy) > 54) continue;
+      if (Math.abs(dx) > 59 || Math.abs(dy) > 59) continue;
       const heading = a.angle + angleDelta(b.angle, a.angle) * 0.5;
       const alongX = Math.cos(heading), alongY = Math.sin(heading);
-      const along = (dx * alongX + dy * alongY) / 44;
-      const across = (dy * alongX - dx * alongY) / 24;
+      const along = (dx * alongX + dy * alongY) / 51;
+      const across = (dy * alongX - dx * alongY) / 27;
       const distance = Math.hypot(along,across);
       if (distance >= 1) continue;
       const nx = distance < 0.001 ? -alongY : dx / Math.hypot(dx,dy);

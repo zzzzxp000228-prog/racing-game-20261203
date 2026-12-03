@@ -1,24 +1,24 @@
-/** Original closed Catmull–Rom circuits and arc-distance track queries. */
+/** Arc-length Catmull–Rom circuits with braking boards, alternating apexes and sector gates. */
 import { angleDelta, clamp, mix, wrap } from './config.js';
 
 const CIRCUITS = [
   {
     name: 'Solstice Coast GP', short: 'SOLSTICE COAST', region: 'COASTAL GRAND PRIX', theme: 'coast', width: 152,
-    note: 'Fast sweepers above the sea. Brake before the cliffside turn.',
-    points: [[1250,1450],[1680,1450],[1940,1445],[2190,1335],[2290,1105],[2210,915],[1960,790],[1660,770],[1460,630],[1210,625],[1030,790],[750,830],[550,1010],[600,1270],[830,1440]],
-    runoff: [3,4,7,9,12], stands: [[1510,1580,0],[1130,1588,0]], barriers: [3,4,5,12],
+    note: 'Brake at the 100 board, then unwind the wheel through the lighthouse S.',
+    points: [[1390,1559],[1680,1553],[1855,1492],[1945,1362],[2060,1310],[2205,1340],[2315,1270],[2332,1100],[2220,910],[1960,790],[1660,770],[1460,630],[1210,625],[1030,790],[750,830],[550,1010],[600,1270],[830,1490],[1040,1550]],
+    runoff: [2,3,4,5,6,7,11,13,16], stands: [[1550,1691,0],[1190,1691,0]], barriers: [3,5,6,7,8,16], braking: [2,5,7,12],
   },
   {
     name: 'Redwood Switchback', short: 'REDWOOD SWITCHBACK', region: 'ALPINE TIME TRIAL PARK', theme: 'forest', width: 139,
     note: 'Tight direction changes through the pines. Keep the rear settled.',
     points: [[1350,1680],[1675,1675],[1920,1510],[1850,1260],[1570,1170],[1420,1000],[1580,850],[1910,930],[2050,690],[1810,455],[1400,510],[1030,580],[715,470],[540,730],[740,980],[760,1240],[950,1510],[1060,1680]],
-    runoff: [2,5,8,12,13], stands: [[1400,1810,0],[1090,1810,0]], barriers: [3,5,8,9,13],
+    runoff: [2,5,8,12,13], stands: [[1400,1810,0],[1090,1810,0]], barriers: [3,5,8,9,13], braking: [3,5,8,13],
   },
   {
     name: 'Harbor Nightfall', short: 'HARBOR NIGHTFALL', region: 'NIGHT DOCKS INVITATIONAL', theme: 'harbor', width: 144,
     note: 'Close walls, floodlit straights and a slow dockside hairpin.',
     points: [[1280,1470],[1690,1470],[2020,1470],[2210,1330],[2150,1160],[1860,1140],[1550,1140],[1420,915],[1575,700],[1910,705],[2100,610],[1950,435],[1430,450],[1030,430],[835,620],[870,930],[655,1080],[635,1310],[900,1460]],
-    runoff: [3,4,7,10,16], stands: [[1510,1610,0],[1120,1610,0]], barriers: [2,3,4,7,10,12,16,17],
+    runoff: [3,4,7,10,16], stands: [[1510,1610,0],[1120,1610,0]], barriers: [2,3,4,7,10,12,16,17], braking: [3,7,10,17],
   },
 ];
 
@@ -63,6 +63,15 @@ function buildCircuit(spec, id) {
 }
 
 export const TRACKS = CIRCUITS.map(buildCircuit);
+
+export function apexBrakingBoards(track) {
+  return track.braking.flatMap(segment => {
+    const corner = track.samples.find(p => p.segment === segment && p.phase >= .17);
+    return [100, 50].map(label => ({
+      label, pose: atDistance(track, corner.s - label * 1.4, -Math.sign(corner.curve || -1) * (track.width / 2 + 28)),
+    }));
+  });
+}
 
 export function atDistance(track, distance, offset = 0) {
   const index = wrap(distance, track.length) / track.step;

@@ -1,4 +1,4 @@
-/** Keyboard driving, focus-safe release and semantic mouse controls. */
+/** Keyboard pedal, steering, handbrake and boost sampling for each physics step. */
 const DRIVE_KEYS = new Set(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ShiftRight']);
 
 export function bindInput(onAction) {

@@ -1,4 +1,7 @@
-/** World scale, timing, surface response and circuit palettes. */
+/** Fixed 120 Hz simulation, slipstream speed ceiling and surface-specific tire grip. */
+export const DRAFT_SPEED_BONUS = 35;
+export const RACE_POINTS = [25, 18, 15, 12, 10, 8];
+export const RACE_NUMBERS = [7, 14, 22, 3, 88, 51];
 export const STEP = 1 / 120;
 export const LAPS = 3;
 export const UNITS_PER_KMH = 1.4;

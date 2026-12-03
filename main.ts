@@ -1,5 +1,6 @@
-// Solstice Apex is an original desktop circuit racer with three circuits, three chassis,
-// and a six-driver field. Its Canvas 2D graphics and Web Audio run locally in Chrome.
+// Solstice Apex is an offline desktop circuit racer with three chassis and six drivers.
+// Its coastal S-bend, redwood switchbacks and floodlit harbor use procedural Canvas 2D art.
+// Slip-angle tire grip, drafting and sector timing drive each three-lap race in Chrome.
 // This Node 22 entry copies the game and its Chrome screenshots to the output directory,
 // then builds the make.fun dossier.
 //

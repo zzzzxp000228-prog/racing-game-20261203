@@ -1,21 +1,21 @@
-/** Race state machine, five-light start, checkpoint timing and classified results. */
-import { LAPS, FIELD, clamp, UNITS_PER_KMH } from './config.js';
+/** Five-light launch, ordered sector gates, lap splits and six-driver photo-finish classification. */
+import { LAPS, FIELD, RACE_NUMBERS, clamp, UNITS_PER_KMH } from './config.js';
 import { CARS, RIVAL_COLORS } from './cars.js';
 import { integrateCar, placeCar, resolveCarContacts } from './physics.js';
 import { rivalControls } from './ai.js';
 
-export function createRace(track, carIndex) {
+export function createRace(track, carIndex, championshipPoints = 0) {
   const field = FIELD.map((name,id) => {
     const spec = CARS[id === 0 ? carIndex : (id + carIndex) % CARS.length];
     const [color,trim] = id === 0 ? [spec.color,spec.trim] : RIVAL_COLORS[id - 1];
-    const car = { id, name, spec, color, trim, number: id === 0 ? 7 : 12 + id, boost: id === 0 ? 0.26 : 0.18,
-      brake: 0, lap: 1, nextGate: 0, lastLap: 0, bestLap: Infinity, sector: 0, lastSector: 0, started: 0, topSpeed: 0, finished: null };
+    const car = { id, name, spec, color, trim, number: RACE_NUMBERS[id], boost: id === 0 ? 0.26 : 0.18,
+      brake: 0, lap: 1, nextGate: 0, laps: [], bestSections: [], lastLap: 0, bestLap: Infinity, lastSector: 0, started: 0, topSpeed: 0, finished: null };
     const slot = [3,0,1,2,4,5][id];
     placeCar(car,track,-79 - Math.floor(slot / 2) * 74 - (slot % 2) * 19,slot % 2 ? 37 : -37);
     return car;
   });
   return { track, carIndex, field, player: field[0], state: 'countdown', elapsed: 0, countdown: 0, lights: 0, green: 0,
-    finishers: [], finishDelay: 0, events: [], rank: 4 };
+    finishers: [], finishDelay: 0, events: [], rank: 4, championshipPoints };
 }
 
 export function standings(race) {
@@ -35,11 +35,16 @@ function updateTiming(race, car, dt) {
   const checkpoint = track.checkpoints[car.nextGate % 4] + Math.floor(car.nextGate / 4) * track.length;
   if (car.progress < checkpoint) return;
   const time = race.elapsed - dt * clamp((car.progress - checkpoint) / Math.max(1,car.speed * dt),0,1);
-  car.sector = time - car.lastSector;
+  const sector = car.nextGate % 4;
+  const split = time - car.lastSector;
+  const previousBest = car.bestSections[sector];
+  car.bestSections[sector] = Math.min(split,previousBest ?? Infinity);
+  car.split = { number:sector+1, time:split, delta:previousBest==null?null:split-previousBest, at:time };
   car.lastSector = time;
   car.nextGate++;
   if (car.nextGate % 4 !== 0) return;
   car.lastLap = time - car.started;
+  car.laps.push(car.lastLap);
   car.bestLap = Math.min(car.bestLap,car.lastLap);
   car.started = time;
   if (car.nextGate === LAPS * 4) {
@@ -71,7 +76,7 @@ export function updateRace(race, input, dt) {
     race.lights = lights;
     if (race.countdown >= 3.91) {
       race.state = 'racing';
-      race.green = 1.25;
+      race.green = 1.4;
       race.events.push('go');
     }
     return;
@@ -85,6 +90,7 @@ export function updateRace(race, input, dt) {
     if (car === race.player && car.finished !== null) {
       controls = { ...controls, throttle: 0, brake: clamp(car.speed / 48,0,0.9), boost: false };
     }
+    car.launching = race.green > 0 && controls.throttle > .65 && car.speed < 160;
     integrateCar(car,controls,race.field,race.track,dt);
     updateTiming(race,car,dt);
   }

@@ -1,8 +1,8 @@
-/** Layered overhead renderer, cached circuit art, lighting and speed camera. */
+/** Speed-adaptive race camera, apex kerbs, five-light gantry and night-beam compositing. */
 import { clamp, mix, seededRandom, THEMES, TAU } from './config.js';
-import { atDistance } from './tracks.js';
+import { apexBrakingBoards, atDistance } from './tracks.js';
 import { drawCar } from './cars.js';
-import { drawExhaust, drawParticles, drawWind } from './particles.js';
+import { drawExhaust, drawParticles, drawSlipstreamRibbons, drawWind } from './particles.js';
 import { drawServiceArea, drawTerrain, shape, WORLD_WIDTH, WORLD_HEIGHT } from './scenery.js';
 
 function traceCircuit(ctx,track,offset=0){
@@ -105,12 +105,25 @@ function drawGrid(ctx,track,theme){
   ctx.font='bold 10px Arial';ctx.textAlign='center';ctx.fillStyle=theme.stripe;
   ctx.fillText('S T A R T   /   F I N I S H',-31,track.width/2+15);
   ctx.restore();
-  for(let i=0;i<8;i++){
+  for(let i=0;i<6;i++){
     const p=atDistance(track,-79-Math.floor(i/2)*74-(i%2)*19,i%2?37:-37);
     ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.angle);
     ctx.strokeStyle=theme.stripe+'ac';ctx.lineWidth=1.5;
     ctx.beginPath();ctx.moveTo(13,-15);ctx.lineTo(-27,-15);ctx.lineTo(-27,15);ctx.lineTo(13,15);ctx.stroke();
-    ctx.fillStyle=theme.stripe+'a8';ctx.font='bold 8px Arial';ctx.fillText(String(i+1),-24,3);
+    ctx.fillStyle=theme.stripe+'c5';ctx.font='800 13px Arial';ctx.fillText('P'+(i+1),-24,i%2?28:-19);
+    ctx.restore();
+  }
+}
+
+function drawBrakingBoards(ctx, track, theme) {
+  for(const {label,pose:p} of apexBrakingBoards(track)){
+    ctx.save();ctx.translate(p.x,p.y);
+    ctx.fillStyle=theme.shadow+'8f';ctx.fillRect(-9,1,31,14);
+    ctx.fillStyle='#423e36';ctx.fillRect(-17,-10,34,20);
+    ctx.fillStyle='#fff4d8';ctx.fillRect(-16,-10,32,17);
+    ctx.fillStyle='#d65741';ctx.fillRect(-16,-10,32,3);
+    ctx.fillStyle='#26383b';ctx.font='900 12px Arial';ctx.textAlign='center';
+    ctx.fillText(String(label),0,4);
     ctx.restore();
   }
 }
@@ -126,30 +139,49 @@ function makeBackdrop(track){
   drawAsphalt(ctx,track,theme);
   drawBarriers(ctx,track,theme);
   drawGrid(ctx,track,theme);
+  drawBrakingBoards(ctx,track,theme);
   return art;
 }
 
 function drawGantry(ctx,race){
-  const {track}=race,p=atDistance(track,48);
+  const {track}=race,p=atDistance(track,63);
   ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.angle+Math.PI/2);
   const half=track.width/2+13;
   ctx.fillStyle='#263b3d55';ctx.fillRect(-half-9,-29,half*2+24,19);
-  ctx.fillStyle='#293c40';ctx.fillRect(-half-6,-9,half*2+12,18);
-  ctx.fillStyle='#e1c681';ctx.fillRect(-half-6,-9,half*2+12,2);
+  ctx.fillStyle='#24353d';ctx.fillRect(-half-8,-11,half*2+16,22);
+  ctx.fillStyle='#f7d084';ctx.fillRect(-half-8,-11,half*2+16,3);
   ctx.fillStyle='#456067';ctx.fillRect(-half,5,half*2,2);
   for(const sign of [-1,1]){
     ctx.fillStyle='#d5c09c';ctx.fillRect(sign*half-6,-.5,12,13);
     ctx.fillStyle='#394d4d';ctx.fillRect(sign*half-3,2,6,7);
   }
-  ctx.fillStyle='#e8ddc4';ctx.font='bold 7px Arial';ctx.textAlign='center';
+  ctx.fillStyle='#fff1d1';ctx.font='900 8px Arial';ctx.textAlign='center';
   ctx.fillText('S O L S T I C E',-58,3);
   ctx.fillText('A P E X   /   GP',57,3);
   for(let i=0;i<5;i++){
     const x=(i-2)*12;
-    ctx.fillStyle='#142428';ctx.fillRect(x-5,-6,10,12);
-    ctx.fillStyle=race.state==='countdown'&&i<race.lights?'#ff5140':race.green>0?'#8ee8a5':'#4c4c49';
-    if(race.green>0||(race.state==='countdown'&&i<race.lights)){ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=12;}
-    ctx.beginPath();ctx.arc(x,0,3.5,0,TAU);ctx.fill();ctx.shadowBlur=0;
+    ctx.fillStyle='#131d25';ctx.fillRect(x-5,-7,10,14);
+    const red=race.state==='countdown'&&i<race.lights;
+    ctx.fillStyle=red?'#ff4e37':'#70504b';
+    if(red){ctx.shadowColor='#ff3f29';ctx.shadowBlur=13;}
+    ctx.beginPath();ctx.arc(x,0,4.3,0,TAU);ctx.fill();ctx.shadowBlur=0;
+  }
+  if(race.green>0){
+    ctx.fillStyle='#9cf5b7';ctx.shadowColor='#5def95';ctx.shadowBlur=15;
+    ctx.fillRect(-85,-4,10,8);ctx.fillRect(75,-4,10,8);ctx.shadowBlur=0;
+  }
+  ctx.restore();
+}
+
+function drawCheckeredFlag(ctx,track,time){
+  const p=atDistance(track,3,-track.width/2-30);
+  ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.angle+.23);
+  ctx.fillStyle='#f8d986';ctx.beginPath();ctx.arc(-10,5,7,0,TAU);ctx.fill();
+  ctx.strokeStyle='#182c33';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(-11,5);ctx.lineTo(17,-19);ctx.stroke();
+  for(let x=0;x<6;x++) for(let y=0;y<4;y++){
+    const left=7+x*7,right=left+7;
+    const a=Math.sin(x*.69+time*6)*4-20,b=Math.sin((x+1)*.69+time*6)*4-20;
+    shape(ctx,[[left,a+y*6],[right,b+y*6],[right,b+(y+1)*6],[left,a+(y+1)*6]],(x+y)%2?'#202933':'#fff7df');
   }
   ctx.restore();
 }
@@ -170,13 +202,13 @@ function drawFloodlights(ctx,race){
 function drawHeadlights(ctx,car){
   ctx.save();ctx.translate(car.x,car.y);ctx.rotate(car.angle);
   const cone=ctx.createLinearGradient(18,0,173,0);
-  cone.addColorStop(0,'#fff2ce69');cone.addColorStop(.39,'#ffe6b33c');cone.addColorStop(1,'#ffe6b300');
+  cone.addColorStop(0,'#fff5d7b5');cone.addColorStop(.39,'#ffe8b651');cone.addColorStop(1,'#ffe6b300');
   for(const side of [-1,1]){
     shape(ctx,[[15,side*8-3],[15,side*8+3],[172,side*18+24],[178,side*18-24]],cone);
     if(car.brake>.16){
       const glow=ctx.createLinearGradient(-19,0,-65,0);
-      glow.addColorStop(0,'#ff514593');glow.addColorStop(1,'#ff514500');
-      shape(ctx,[[-21,side*8-3],[-21,side*8+3],[-74,side*11+8],[-74,side*11-8]],glow);
+      glow.addColorStop(0,'#ff5036c5');glow.addColorStop(1,'#ff413100');
+      shape(ctx,[[-24,side*9-4],[-24,side*9+4],[-89,side*12+8],[-89,side*12-8]],glow);
     }
   }
   ctx.restore();
@@ -205,12 +237,18 @@ export function createRenderer(canvas){
     draw(race,fx,dt,view){
       if(race.track.id!==trackId){backdrop=makeBackdrop(race.track); trackId=race.track.id;}
       const car=race.player;
-      const look=42+car.speed*.28;
-      const target={x:car.x+Math.cos(car.angle)*look,y:car.y+Math.sin(car.angle)*look,zoom:1.31-clamp(car.speed/330,0,1)*.19};
-      if(race.state==='countdown'){
+      const look=48+car.speed*.38;
+      const heading=car.speed>24?Math.atan2(car.vy,car.vx):car.angle;
+      const target={x:car.x+Math.cos(heading)*look,y:car.y+Math.sin(heading)*look,zoom:1.25-clamp(car.speed/315,0,1)*.40};
+      if(race.state==='countdown'||race.green>0){
         target.x=race.track.grid.x-112;
         target.y=race.track.grid.y-12;
         target.zoom=1.17;
+      }
+      if(race.player.finished!==null){
+        target.x=race.track.grid.x-100;
+        target.y=race.track.grid.y-12;
+        target.zoom=1.06;
       }
       if(view) Object.assign(target,view);
       const weight=camera.ready?1-Math.exp(-dt*5.5):1;
@@ -224,10 +262,12 @@ export function createRenderer(canvas){
       ctx.drawImage(backdrop,0,0);
       ctx.drawImage(fx.rubber,0,0);
       if(race.track.id===2){drawFloodlights(ctx,race);for(const body of race.field) drawHeadlights(ctx,body);}
+      for(const body of race.field) drawSlipstreamRibbons(ctx,body,fx.clock);
       for(const body of race.field) drawExhaust(ctx,body,fx.clock);
       drawParticles(ctx,fx);
       for(const body of [...race.field].sort((a,b)=>a.y-b.y)) drawCar(ctx,body);
       drawGantry(ctx,race);
+      if(race.player.finished!==null) drawCheckeredFlag(ctx,race.track,fx.clock);
       if(race.state!=='finished') drawPlayerMarker(ctx,car);
       ctx.restore();
       if(race.state==='racing') drawWind(ctx,car,width,height,fx.clock);

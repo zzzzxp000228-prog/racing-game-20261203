@@ -1,6 +1,6 @@
-/** Broadcast telemetry, circuit/garage selection and six-driver race results. */
+/** Live speed, drift charge, drafting and sector deltas plus gap-based podium standings. */
 import { CARS } from './cars.js';
-import { LAPS, UNITS_PER_KMH, clamp } from './config.js';
+import { DRAFT_SPEED_BONUS, LAPS, RACE_POINTS, UNITS_PER_KMH, clamp } from './config.js';
 import { TRACKS } from './tracks.js';
 import { standings } from './race.js';
 
@@ -33,6 +33,19 @@ function ordinal(number){
   return number+(['','ST','ND','RD'][number]||'TH');
 }
 
+export function raceCallouts(race) {
+  const car=race.player, split=car.split;
+  const badges=[];
+  if(car.driftCharge>.06) badges.push(['DRIFT BOOST','+'+Math.round(car.driftCharge*100)+'% / SEC','boosting']);
+  if(car.draft>.24) badges.push(['SLIPSTREAM','+'+Math.round(car.draft*DRAFT_SPEED_BONUS/UNITS_PER_KMH)+' KM/H LIMIT','drafting']);
+  if(car.trailBraking && !car.driftCharge) badges.push(['TRAIL BRAKE','FRONT GRIP','braking']);
+  if(split && race.elapsed-split.at<4){
+    const delta=split.delta==null?'':(split.delta>=0?'+':'−')+Math.abs(split.delta).toFixed(3)+'s';
+    badges.push(['SECTOR '+split.number,split.time.toFixed(2)+'s'+(delta?'  '+delta:''),split.delta<0?'personal-best':'']);
+  }
+  return badges;
+}
+
 export function createHud(telemetry,overlay,onAction){
   let previousPage='',noSound=false;
   overlay.addEventListener('click',event=>{
@@ -45,15 +58,17 @@ export function createHud(telemetry,overlay,onAction){
   });
   telemetry.innerHTML='<header class="mast panel"><div class="brand"><i></i> SOLSTICE <b>APEX</b></div><div class="track-name" id="track-name"></div><div class="session" id="session"></div><div class="race-pair"><div><small>LAP</small><strong id="lap"></strong></div><div><small>POS</small><strong id="pos"></strong></div></div></header>'+
     '<aside class="map panel"><div class="map-head"><small>CIRCUIT MAP</small><span id="track-number"></span></div><div id="map-art"></div></aside>'+
+    '<div class="callouts" id="race-callouts"></div>'+
     '<div class="timing panel"><div><small>RACE TIME</small><strong id="race-time"></strong></div><div><small>BEST LAP</small><strong id="best-lap"></strong></div></div>'+
     '<div class="speed panel"><div class="speed-top"><div><small>GEAR</small><strong id="gear"></strong></div><div class="velocity"><strong id="speed"></strong><small>KM/H</small></div></div><div class="rpm"><i id="rpm"></i></div><div class="boost"><small id="boost-label">BOOST</small><div><i id="boost"></i></div></div></div>'+
     '<div class="start-lights panel" id="start-lights"></div><div class="controls-hint"><span>WASD / ARROWS</span><span>SPACE DRIFT</span><span>SHIFT BOOST</span><span>R RECOVER</span></div>'+
     '<div class="utility"><button data-action="mute">M SOUND</button><button data-action="pause">ESC PAUSE</button></div>';
   const byId=id=>telemetry.querySelector('#'+id);
-  const nodes=Object.fromEntries(['track-name','track-number','session','lap','pos','map-art','race-time','best-lap','gear','speed','rpm','boost','boost-label','start-lights'].map(id=>[id,byId(id)]));
+  const nodes=Object.fromEntries(['track-name','track-number','session','lap','pos','map-art','race-time','best-lap','gear','speed','rpm','boost','boost-label','start-lights','race-callouts'].map(id=>[id,byId(id)]));
   let timer=0;
   function telemetryFrame(race,dt,shot){
     const car=race.player,g=gauges(car);
+    telemetry.dataset.track=race.track.theme;
     nodes['track-name'].textContent=race.track.short;
     nodes['track-number'].textContent='0'+(race.track.id+1);
     nodes.session.textContent=race.track.region;
@@ -66,10 +81,12 @@ export function createHud(telemetry,overlay,onAction){
     nodes.rpm.style.width=(g.rpm*100)+'%';
     nodes.boost.style.width=(car.boost*100)+'%';
     nodes['boost-label'].textContent=car.boosting?'BOOSTING':car.draft>.24?'SLIPSTREAM':'BOOST';
+    nodes['race-callouts'].innerHTML=race.state==='racing'?raceCallouts(race).map(([label,value,style])=>'<div class="race-callout panel '+style+'"><small>'+label+'</small><strong>'+value+'</strong></div>').join(''):'';
     nodes['start-lights'].hidden=race.state!=='countdown'&&race.green<=0;
     if(!nodes['start-lights'].hidden){
-      const red=Array.from({length:5},(_,i)=>'<i class="'+(i<race.lights?'lit':'')+'"></i>').join('');
-      nodes['start-lights'].innerHTML=race.green>0?'<b class="go">GO!</b>':'<small>START SEQUENCE</small><div>'+red+'</div><span>'+(race.lights===5?'HOLD FOR LIGHTS OUT':'GRID LOCKED')+'</span>';
+      const red=Array.from({length:5},(_,i)=>'<i class="'+(race.state==='countdown'&&i<race.lights?'lit':'')+'"></i>').join('');
+      nodes['start-lights'].dataset.launch=String(race.green>0);
+      nodes['start-lights'].innerHTML=race.green>0?'<small>LIGHTS OUT</small><div>'+red+'</div><b class="go">GO! <em>LAUNCH</em></b>':'<small>START SEQUENCE</small><div>'+red+'</div><span>'+(race.lights===5?'HOLD FOR LIGHTS OUT':'GRID LOCKED')+'</span>';
     }
     timer-=dt;
     if(timer<=0 || shot){
@@ -93,10 +110,15 @@ export function createHud(telemetry,overlay,onAction){
         '<aside class="preview panel"><small>'+track.region+'</small>'+mapSvg(track)+'<h2>'+track.name+'</h2><span>'+car.name+' / '+car.className+'</span></aside>';
     } else if(page==='finish'){
       const car=race.player;
+      const order=standings(race);
+      const leader=order[0];
       const row=(label,value)=>'<div><small>'+label+'</small><strong>'+value+'</strong></div>';
-      overlay.innerHTML='<section class="result panel"><p class="eyebrow">CHEQUERED FLAG / '+race.track.short+'</p><h2>RACE COMPLETE</h2><div class="place">'+ordinal(race.rank)+' <span>PLACE</span></div>'+
+      const trophy='<svg class="trophy" viewBox="0 0 32 32" aria-label="Winner"><path d="M10 5h12v8c0 5-2.5 8-6 8s-6-3-6-8zM10 8H5v4c0 3 3 5 5 5m12-9h5v4c0 3-3 5-5 5m-6 4v5m-5 2h10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      overlay.innerHTML='<section class="result panel"><p class="eyebrow">CHEQUERED FLAG / '+race.track.short+'</p><h2>RACE COMPLETE</h2><div class="place">'+ordinal(race.rank)+' <span>PLACE</span>'+(race.rank===1?trophy:'')+'</div>'+
         '<div class="result-metrics">'+row('TOTAL',formatTime(car.finished))+row('BEST LAP',formatTime(car.bestLap))+row('TOP SPEED',Math.round(car.topSpeed)+' KM/H')+'</div>'+
-        '<ol class="standings">'+standings(race).map((driver,i)=>'<li class="'+(driver.id===0?'you':'')+'"><span>'+String(i+1).padStart(2,'0')+'</span><i style="background:'+driver.color+'"></i><b>'+driver.name+'</b><span>'+formatTime(driver.finished??Infinity).replace('—','DNF')+'</span></li>').join('')+'</ol>'+
+        '<div class="lap-splits">'+car.laps.map((time,i)=>row('L'+(i+1),formatTime(time))).join('')+'</div>'+
+        '<ol class="standings">'+order.map((driver,i)=>'<li class="'+(driver.id===0?'you':'')+'"><span>'+String(i+1).padStart(2,'0')+'</span><i style="background:'+driver.color+'"></i><b>'+driver.name+'</b><span>'+(driver.finished==null?'DNF':i===0?formatTime(driver.finished):'+'+(driver.finished-leader.finished).toFixed(3)+'s')+'</span></li>').join('')+'</ol>'+
+        '<div class="points"><small>CHAMPIONSHIP POINTS</small><b>'+race.championshipPoints+' PTS</b><span>+'+RACE_POINTS[race.rank-1]+' THIS RACE</span></div>'+
         '<div class="result-actions"><button class="primary" data-action="rematch">REMATCH</button><button data-action="next">NEXT TRACK</button><button data-action="garage">GARAGE</button></div></section>';
     } else if(page==='paused'){
       overlay.innerHTML='<section class="pause panel"><p class="eyebrow">'+race.track.short+'</p><h2>RACE PAUSED</h2><button class="primary" data-action="pause">RESUME RACE</button><button data-action="rematch">RESTART RACE</button><button data-action="garage">GARAGE</button></section>';

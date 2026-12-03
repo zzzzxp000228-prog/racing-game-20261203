@@ -1,10 +1,11 @@
-/** Rivals read the upcoming spline, brake for curvature and choose passing lanes. */
+/** Rivals scan apex braking zones, pick passing lines and close gaps with bounded pack pacing. */
 import { angleDelta, clamp, mix, wrap } from './config.js';
 import { atDistance } from './tracks.js';
 
 export function rivalControls(car, field, track, leader, dt) {
   const p = car.projection;
   const speed = car.speed;
+  if (car.launching) return { steer:clamp(angleDelta(p.angle,car.angle)*2,-1,1), throttle:1, brake:0, handbrake:false, boost:false };
   const gain = [0,0.98,0.95,1.01,0.96,0.995][car.id] || 0.98;
   let lane = Math.sin(p.s / 240 + car.id * 1.69) * 14 + (car.id % 2 ? -8 : 8);
   let trafficLimit = Infinity;
@@ -28,7 +29,7 @@ export function rivalControls(car, field, track, leader, dt) {
   let targetSpeed = Math.min(car.spec.max * pace + 3,trafficLimit);
   for (let distance = 24; distance <= 246; distance += 16) {
     const bend = Math.abs(atDistance(track,p.s + distance).curve);
-    const cornerSpeed = Math.sqrt(392 * car.spec.grip / Math.max(0.001,bend)) * pace;
+    const cornerSpeed = Math.sqrt(378 * car.spec.grip / (car.spec.weight * Math.max(0.001,bend))) * pace;
     targetSpeed = Math.min(targetSpeed, Math.sqrt(cornerSpeed ** 2 + 2 * 202 * Math.max(0,distance - 20)));
   }
   if (Math.abs(p.offset) > track.width * 0.40) targetSpeed *= 0.79;

@@ -1,4 +1,4 @@
-/** Gesture-started Web Audio engine, tire noise and race cues. */
+/** Procedural Web Audio synthesizer for engine harmonics, tire scrub and race signals. */
 export function createAudio() {
   let ctx, master, engine, harmonic, engineGain, tireGain, tireFilter, noise;
   let muted = false;

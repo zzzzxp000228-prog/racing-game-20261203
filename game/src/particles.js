@@ -1,4 +1,4 @@
-/** Persistent rubber, drifting smoke, short-lived sparks and celebration effects. */
+/** Persistent tire rubber, slipstream wake ribbons, exhaust fire and barrier contact sparks. */
 import { clamp, seededRandom, TAU } from './config.js';
 import { WORLD_WIDTH, WORLD_HEIGHT } from './scenery.js';
 
@@ -45,7 +45,7 @@ export function celebrate(fx,car,track) {
   for(let i=0;i<155;i++){
     const a=r()*TAU,v=40+r()*235,life=1.5+r()*3.1;
     const along=(r()-.47)*335, side=(r()-.5)*track.width*2.2;
-    fx.motes.push({kind:'confetti',x:car.x+Math.cos(car.angle)*along-Math.sin(car.angle)*side,y:car.y+Math.sin(car.angle)*along+Math.cos(car.angle)*side,dx:Math.cos(a)*v,dy:Math.sin(a)*v-24,life,max:life,size:3+r()*5,color:['#fff0b5','#ffc35f','#f56e55','#8bdbcd','#f6eadb'][i%5],turn:(r()-.5)*15});
+    fx.motes.push({kind:'confetti',x:car.x+Math.cos(car.angle)*along-Math.sin(car.angle)*side,y:car.y+Math.sin(car.angle)*along+Math.cos(car.angle)*side,dx:Math.cos(a)*v,dy:Math.sin(a)*v-24,life,max:life,size:4+r()*6,color:['#fff0b5','#ffcb5f','#fb543a','#e7433e','#fff6df'][i%5],turn:(r()-.5)*15});
   }
 }
 
@@ -65,6 +65,9 @@ export function updateParticles(fx, race, dt) {
     const tailY = car.y - Math.sin(car.angle) * 16;
     const hard = car.speed > 94 && (Math.abs(car.slip) > 0.16 || car.brake > 0.85);
     if (!hard) fx.trails.delete(car.id);
+    if (car.launching && car.speed > 12) {
+      emitSmoke(fx,tailX,tailY,-car.vx*.25,-car.vy*.25,9);
+    }
     if (hard) {
       const points = [-8,8].map(side => ({x:tailX-Math.sin(car.angle)*side,y:tailY+Math.cos(car.angle)*side}));
       const past = fx.trails.get(car.id);
@@ -75,7 +78,10 @@ export function updateParticles(fx, race, dt) {
       const point = points[before % 2];
       emitSmoke(fx,point.x,point.y,-car.vx*.055,-car.vy*.055,car.onRoad?7:13);
     }
-    if (car.scrape > 30) emitSparks(fx,tailX,tailY,car.angle+Math.PI,5);
+    if (car.scrape > 30) {
+      const side = Math.sign(car.projection.offset);
+      emitSparks(fx,tailX+car.projection.nx*side*13,tailY+car.projection.ny*side*13,car.angle+Math.PI,7);
+    }
   }
 }
 
@@ -88,13 +94,15 @@ export function drawParticles(ctx, fx) {
       puff.addColorStop(0,'#fff7e0d9');
       puff.addColorStop(.43,'#f6f5e7a1');
       puff.addColorStop(1,'#d8ded600');
-      ctx.globalAlpha=(1-age)*.54;
+      ctx.globalAlpha=(1-age)*.65;
       ctx.fillStyle=puff;ctx.fillRect(m.x-size,m.y-size,size*2,size*2);
     } else if(m.kind==='spark'){
       ctx.globalAlpha=clamp(1-age*.85,0,1);
-      ctx.strokeStyle='#ff8c38';ctx.lineWidth=3.3;
+      ctx.strokeStyle='#ff8c38';ctx.lineWidth=4;
+      ctx.shadowColor='#ff6d28';ctx.shadowBlur=9;
       ctx.beginPath();ctx.moveTo(m.x,m.y);ctx.lineTo(m.x-m.dx*.065,m.y-m.dy*.065);ctx.stroke();
-      ctx.strokeStyle='#ffe4a0';ctx.lineWidth=1.2;
+      ctx.shadowBlur=0;
+      ctx.strokeStyle='#fff0a7';ctx.lineWidth=1.5;
       ctx.beginPath();ctx.moveTo(m.x,m.y);ctx.lineTo(m.x-m.dx*.049,m.y-m.dy*.049);ctx.stroke();
     } else {
       ctx.globalAlpha=Math.min(1,m.life);
@@ -106,32 +114,55 @@ export function drawParticles(ctx, fx) {
 }
 
 export function drawExhaust(ctx, car, time) {
-  if (!car.boosting) return;
+  if (!car.boosting && (!car.launching || Math.sin(time*29+car.id*1.6)<-.24)) return;
   ctx.save();ctx.translate(car.x,car.y);ctx.rotate(car.angle);
-  const length=27+Math.sin(time*88+car.id)*7;
-  const flame=ctx.createLinearGradient(-22,0,-28-length,0);
-  flame.addColorStop(0,'#fffae5');flame.addColorStop(.23,'#ffd066');flame.addColorStop(.63,'#ff742d');flame.addColorStop(1,'#f1362a00');
+  const length=(car.boosting?37:17)+Math.sin(time*88+car.id)*6;
+  const tail=car.spec.shape==='rs'?-24:-29;
+  const flame=ctx.createLinearGradient(tail,0,tail-length,0);
+  flame.addColorStop(0,'#fff9df');flame.addColorStop(.26,'#80d9ff');flame.addColorStop(.49,'#31a5ed');flame.addColorStop(.62,'#ffe693');flame.addColorStop(.83,'#ff792d');flame.addColorStop(1,'#ff491d00');
   ctx.fillStyle=flame;
   for(const y of [-5.5,5.5]){
-    ctx.beginPath();ctx.moveTo(-21,y-2);ctx.quadraticCurveTo(-33,y-6,-28-length,y+Math.sin(time*60)*3);
-    ctx.quadraticCurveTo(-36,y+4,-21,y+2);ctx.fill();
+    ctx.beginPath();ctx.moveTo(tail,y-3);ctx.quadraticCurveTo(tail-11,y-7,tail-length,y+Math.sin(time*60)*3);
+    ctx.quadraticCurveTo(tail-14,y+5,tail,y+3);ctx.fill();
+  }
+  ctx.restore();
+}
+
+export function drawSlipstreamRibbons(ctx, car, time) {
+  if (car.speed < 210) return;
+  const speed = clamp((car.speed-210)/94,0,1);
+  const intensity = Math.max(speed*.55,car.draft??0);
+  if (intensity<.12) return;
+  const heading=Math.atan2(car.vy,car.vx);
+  const length=75+speed*78;
+  ctx.save();ctx.translate(car.x,car.y);ctx.rotate(heading);
+  for (const side of [-1,1]) {
+    for (let i=0;i<3;i++){
+      const y=side*(14+i*4.2), end=y+side*(12+i*3);
+      const reach=length-i*11+Math.sin(time*19+i)*8;
+      const tint=ctx.createLinearGradient(-21,0,-reach,0);
+      tint.addColorStop(0,'#e9ffff00');tint.addColorStop(.22,'#eafffc');tint.addColorStop(.64,'#96f7ff');tint.addColorStop(1,'#9eeeff00');
+      ctx.globalAlpha=intensity*(i===0?.94:.64);
+      ctx.strokeStyle=tint;ctx.lineWidth=i===0?2.8:1.4;
+      ctx.beginPath();ctx.moveTo(-20,y);ctx.bezierCurveTo(-52,y,-73,end,-reach,end);ctx.stroke();
+    }
   }
   ctx.restore();
 }
 
 export function drawWind(ctx, car, width, height, time) {
-  const speed=clamp((car.speed-170)/155,0,1);
+  const speed=clamp((car.speed-260)/76,0,1);
   if(!speed) return;
   const dx=Math.cos(car.angle),dy=Math.sin(car.angle);
   const random=seededRandom(525);
-  for(let i=0;i<32;i++){
+  for(let i=0;i<53;i++){
     const phase=(random()+time*(.27+speed*.55))%1;
     const a=random()*TAU;
     const r=(.36+phase*.34);
     const x=width/2+Math.cos(a)*width*r,y=height/2+Math.sin(a)*height*r;
     if(x<0 || x>width || y<0 || y>height) continue;
-    const length=9+random()*32*speed;
-    ctx.globalAlpha=speed*(.1+random()*.41);
+    const length=10+random()*55*speed;
+    ctx.globalAlpha=speed*(.16+random()*.5);
     ctx.strokeStyle='#fff4d6';ctx.lineWidth=i%4===0?1.8:1;
     ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-dx*length,y-dy*length);ctx.stroke();
   }
